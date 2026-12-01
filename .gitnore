@@ -1,8 +1,0 @@
-# Ignorar archivos de sistema o temporales
-.DS_Store
-Thumbs.db
-*.log
-
-# Si luego pones credenciales sensibles o subidas de prueba, evalúa ignorarlas:
-# public/uploads/platillos/*
-# !public/uploads/platillos/.gitkeep
