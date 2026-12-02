@@ -1,13 +1,19 @@
 (() => {
-  const MODO_DEMO = false; 
+  const MODO_DEMO = false;
   const appEl = document.getElementById('appPedidos');
   const API_BASE = appEl ? appEl.dataset.apiBase : '/restaurante-app/app/controllers/PedidoController.php';
+
+  function refrescarIconosLucide() {
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+  }
 
   function svgDataUri(titulo, bgHex, accentHex) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
       <rect width="240" height="160" rx="14" fill="${bgHex}"/>
       <circle cx="120" cy="70" r="34" fill="${accentHex}" opacity="0.22"/>
-      <text x="120" y="76" text-anchor="middle" font-family="system-ui, sans-serif" font-size="26" fill="${accentHex}">🍽️</text>
+      <text x="120" y="76" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="${accentHex}">MENÚ</text>
       <text x="120" y="124" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#1f2937">${titulo}</text>
     </svg>`;
     return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
@@ -108,9 +114,13 @@
   }
 
   function etiquetaEstado(estado) {
-    if (estado === 'in_progress') return { texto: 'En preparación', clase: 'pedido-badge-progress' };
-    if (estado === 'ready') return { texto: 'Lista para servir', clase: 'pedido-badge-ready' };
-    return { texto: 'Por cobrar', clase: 'pedido-badge-payment' };
+    if (estado === 'in_progress') {
+      return { texto: 'En preparación', clase: 'pedido-badge-progress', icono: 'flame' };
+    }
+    if (estado === 'ready') {
+      return { texto: 'Lista para servir', clase: 'pedido-badge-ready', icono: 'bell' };
+    }
+    return { texto: 'Por cobrar', clase: 'pedido-badge-payment', icono: 'wallet' };
   }
 
   function etiquetaTipo(tipo) {
@@ -204,6 +214,7 @@
       personas: meta.personas,
       estado: stInfo.estado,
       progreso: stInfo.progreso,
+      total_items_bd: totalItems,
       _detalleCargado: itemsDetallados.length > 0,
       items
     };
@@ -250,23 +261,29 @@
     if (lista.length === 0) {
       ordersGridEl.innerHTML = `
         <div class="pedido-card" style="grid-column: 1 / -1; text-align: center; padding: 36px;">
+          <div style="display: inline-flex; justify-content: center; margin-bottom: 8px; color: var(--pedidos-muted);">
+            <i data-lucide="inbox"></i>
+          </div>
           <div style="font-weight: 700; margin-bottom: 4px;">No hay comandas que coincidan</div>
           <div style="color: var(--pedidos-muted); font-size: 0.88rem;">Cambia el filtro de estado o crea una nueva orden.</div>
         </div>
       `;
+      refrescarIconosLucide();
       return;
     }
 
     ordersGridEl.innerHTML = lista.map((orden) => {
       const st = etiquetaEstado(orden.estado);
       const total = calcularTotalOrden(orden);
-      const totalItems = orden.items.reduce((acc, i) => acc + i.cantidad, 0);
+      const totalItems = (!orden._detalleCargado && orden.total_items_bd > 0)
+        ? orden.total_items_bd
+        : orden.items.reduce((acc, i) => acc + i.cantidad, 0);
 
       return `
         <article class="pedido-card" data-orden-id="${orden.id}">
           <div class="pedido-top">
-            <span class="pedido-code">${orden.codigo} • ${etiquetaTipo(orden.tipo_servicio)}</span>
-            <span class="pedido-date">${orden.fecha}</span>
+            <span class="pedido-code"><i data-lucide="receipt-text"></i> ${orden.codigo} • ${etiquetaTipo(orden.tipo_servicio)}</span>
+            <span class="pedido-date"><i data-lucide="clock"></i> ${orden.fecha}</span>
           </div>
 
           <div class="pedido-customer-row">
@@ -278,7 +295,7 @@
           </div>
 
           <div class="pedido-progress-box">
-            <span class="${st.clase}">${orden.progreso}% ${st.texto}</span>
+            <span class="${st.clase}"><i data-lucide="${st.icono}"></i> ${orden.progreso}% ${st.texto}</span>
             <span style="color: var(--pedidos-muted);">${totalItems} ítem(s)</span>
           </div>
 
@@ -308,12 +325,20 @@
           </div>
 
           <div class="pedido-actions">
-            <button type="button" class="pedidos-btn pedidos-btn-outline" data-accion="detalle" data-id="${orden.id}">Ver detalle</button>
-            <button type="button" class="pedidos-btn pedidos-btn-soft" data-accion="cobrar" data-codigo="${orden.codigo}">Cobrar</button>
+            <button type="button" class="pedidos-btn pedidos-btn-outline" data-accion="detalle" data-id="${orden.id}">
+              <i data-lucide="eye"></i>
+              <span>Ver detalle</span>
+            </button>
+            <button type="button" class="pedidos-btn pedidos-btn-soft" data-accion="cobrar" data-codigo="${orden.codigo}">
+              <i data-lucide="banknote"></i>
+              <span>Cobrar</span>
+            </button>
           </div>
         </article>
       `;
     }).join('');
+
+    refrescarIconosLucide();
   }
 
   function pintarModalDetalle(orden) {
@@ -336,7 +361,10 @@
         return `
           <div class="pedido-detail-item-card">
             <div class="pedido-detail-item-top">
-              <span class="${esServido ? 'pedido-pill-green' : 'pedido-pill-amber'}">${item.estado_item}</span>
+              <span class="${esServido ? 'pedido-pill-green' : 'pedido-pill-amber'}">
+                <i data-lucide="${esServido ? 'check-circle-2' : 'flame'}"></i>
+                <span>${item.estado_item}</span>
+              </span>
               <span>x${item.cantidad}</span>
             </div>
             <div class="pedido-detail-item-body">
@@ -361,12 +389,19 @@
       </div>
 
       <div style="display: flex; gap: 10px; margin-top: 16px;">
-        <button type="button" class="pedidos-btn pedidos-btn-outline" style="flex: 1;" data-cerrar="modalDetalle">Cerrar</button>
-        <button type="button" class="pedidos-btn pedidos-btn-primary" style="flex: 1;" id="btnDetalleNuevaOrden">+ Nueva Orden</button>
+        <button type="button" class="pedidos-btn pedidos-btn-outline" style="flex: 1;" data-cerrar="modalDetalle">
+          <i data-lucide="x"></i>
+          <span>Cerrar</span>
+        </button>
+        <button type="button" class="pedidos-btn pedidos-btn-primary" style="flex: 1;" id="btnDetalleNuevaOrden">
+          <i data-lucide="plus"></i>
+          <span>Nueva Orden</span>
+        </button>
       </div>
     `;
 
     document.getElementById('modalDetalle').classList.add('open');
+    refrescarIconosLucide();
   }
 
   async function abrirDetalle(ordenId) {
@@ -400,6 +435,7 @@
     renderMenuBuilder();
     renderCarrito();
     document.getElementById('modalNuevaOrden').classList.add('open');
+    refrescarIconosLucide();
   }
 
   function mostrarPaso(paso) {
@@ -409,6 +445,7 @@
     document.getElementById('step1Chip').classList.toggle('active', esPaso1);
     document.getElementById('step2Chip').classList.toggle('active', !esPaso1);
     document.getElementById('builderTitulo').textContent = esPaso1 ? 'Seleccionar Menú' : 'Resumen de Orden';
+    refrescarIconosLucide();
   }
 
   function renderCategorias() {
@@ -456,12 +493,15 @@
               data-agregar-id="${p.id}"
               ${p.disponible ? '' : 'disabled'}
             >
-              + Agregar
+              <i data-lucide="plus"></i>
+              <span>Agregar</span>
             </button>
           </div>
         </div>
       </div>
     `).join('');
+
+    refrescarIconosLucide();
   }
 
   function agregarAlCarrito(idPlato) {
@@ -518,10 +558,16 @@
             </div>
           </div>
           <div class="pedido-qty-box">
-            <button type="button" class="pedido-qty-btn" data-qty-id="${item.platillo_id}" data-delta="-1">-</button>
+            <button type="button" class="pedido-qty-btn" data-qty-id="${item.platillo_id}" data-delta="-1" aria-label="Restar">
+              <i data-lucide="minus"></i>
+            </button>
             <span style="font-weight: 700; font-size: 0.86rem; min-width: 20px; text-align: center;">${item.cantidad}</span>
-            <button type="button" class="pedido-qty-btn" data-qty-id="${item.platillo_id}" data-delta="1">+</button>
-            <button type="button" class="pedido-qty-btn" style="margin-left: auto; color: var(--pedidos-red-text);" data-eliminar-id="${item.platillo_id}" title="Quitar platillo">✕</button>
+            <button type="button" class="pedido-qty-btn" data-qty-id="${item.platillo_id}" data-delta="1" aria-label="Sumar">
+              <i data-lucide="plus"></i>
+            </button>
+            <button type="button" class="pedido-qty-btn" style="margin-left: auto; color: var(--pedidos-red-text);" data-eliminar-id="${item.platillo_id}" title="Quitar platillo" aria-label="Quitar platillo">
+              <i data-lucide="x"></i>
+            </button>
           </div>
           <input
             type="text"
@@ -538,6 +584,7 @@
     document.getElementById('cartSubtotal').textContent = `$${subtotal.toFixed(2)}`;
     document.getElementById('cartTax').textContent = `$${impuesto.toFixed(2)}`;
     document.getElementById('cartTotal').textContent = `$${total.toFixed(2)}`;
+    refrescarIconosLucide();
   }
 
   function renderResumen() {
@@ -563,7 +610,6 @@
     document.getElementById('resTotal').textContent = `$${total.toFixed(2)}`;
   }
 
-  /* Puente preparado para conectar con PedidoController.php / BD */
   async function guardarComandaEnServidor(payload) {
     if (MODO_DEMO) {
       const nuevoId = 107 + ordenes.length;
@@ -583,7 +629,6 @@
     return await respuesta.json();
   }
 
-  /* Eventos */
   document.addEventListener('click', (e) => {
     const closeTarget = e.target.closest('[data-cerrar]');
     if (closeTarget) {
@@ -591,7 +636,7 @@
       return;
     }
 
-    if (e.target.id === 'btnDetalleNuevaOrden') {
+    if (e.target.closest('#btnDetalleNuevaOrden')) {
       cerrarModal('modalDetalle');
       abrirNuevaOrden();
       return;
@@ -715,6 +760,7 @@
         personas,
         estado: 'in_progress',
         progreso: 15,
+        total_items_bd: carrito.reduce((acc, i) => acc + i.cantidad, 0),
         _detalleCargado: true,
         items: carrito.map((i) => ({ ...i, estado_item: 'Preparando' }))
       });
@@ -729,5 +775,6 @@
     }
   });
 
+  refrescarIconosLucide();
   cargarOrdenesDesdeServidor();
 })();

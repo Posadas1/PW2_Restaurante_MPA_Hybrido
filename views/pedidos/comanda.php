@@ -1,4 +1,10 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+$usuarioNombre = $_SESSION['usuario_nombre'] ?? 'Invitado';
+$usuarioRol = $_SESSION['usuario_rol'] ?? 'Mesero';
 $seccionActiva = 'pedidos';
 ?>
 <!DOCTYPE html>
@@ -8,29 +14,49 @@ $seccionActiva = 'pedidos';
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pedidos / Comandas - RestauranteApp</title>
   <link rel="stylesheet" href="/restaurante-app/public/css/style.css">
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body class="pedidos-page">
-  <header class="pedidos-topbar">
-    <a href="/restaurante-app/index.php?modulo=dashboard" class="pedidos-brand">
-      <span class="pedidos-brand-badge">🍽️</span>
+  <header class="topbar">
+    <a href="/restaurante-app/index.php?modulo=dashboard" class="topbar-brand">
       <span>RestauranteApp</span>
     </a>
 
-    <nav class="pedidos-nav-pills">
-      <a href="/restaurante-app/index.php?modulo=dashboard" class="pedidos-nav-pill <?= $seccionActiva === 'dashboard' ? 'active' : '' ?>">Panel</a>
-      <a href="/restaurante-app/index.php?modulo=pedidos" class="pedidos-nav-pill <?= $seccionActiva === 'pedidos' ? 'active' : '' ?>">Ordenes</a>
-      <a href="/restaurante-app/index.php?modulo=mesas" class="pedidos-nav-pill <?= $seccionActiva === 'mesas' ? 'active' : '' ?>">Mesas</a>
-      <a href="/restaurante-app/index.php?modulo=cocina" class="pedidos-nav-pill <?= $seccionActiva === 'cocina' ? 'active' : '' ?>">Cocina</a>
-      <a href="/restaurante-app/index.php?modulo=caja" class="pedidos-nav-pill <?= $seccionActiva === 'caja' ? 'active' : '' ?>">Caja</a>
-      <a href="/restaurante-app/index.php?modulo=menu" class="pedidos-nav-pill <?= $seccionActiva === 'menu' ? 'active' : '' ?>">Menú</a>
+    <nav class="nav-pills" aria-label="Navegación principal">
+      <a href="/restaurante-app/index.php?modulo=dashboard" class="nav-pill <?= $seccionActiva === 'panel' ? 'active' : '' ?>">
+        <span class="nav-icon"><i data-lucide="layout-dashboard"></i></span>
+        <span>Panel</span>
+      </a>
+      <a href="/restaurante-app/index.php?modulo=pedidos" class="nav-pill <?= $seccionActiva === 'pedidos' ? 'active' : '' ?>">
+        <span class="nav-icon"><i data-lucide="clipboard-list"></i></span>
+        <span>Ordenes</span>
+      </a>
+      <a href="/restaurante-app/index.php?modulo=mesas" class="nav-pill <?= $seccionActiva === 'mesas' ? 'active' : '' ?>">
+        <span class="nav-icon"><i data-lucide="armchair"></i></span>
+        <span>Mesas</span>
+      </a>
+      <a href="/restaurante-app/index.php?modulo=cocina" class="nav-pill <?= $seccionActiva === 'cocina' ? 'active' : '' ?>">
+        <span class="nav-icon"><i data-lucide="chef-hat"></i></span>
+        <span>Cocina</span>
+      </a>
+      <a href="/restaurante-app/index.php?modulo=caja" class="nav-pill <?= $seccionActiva === 'caja' ? 'active' : '' ?>">
+        <span class="nav-icon"><i data-lucide="receipt"></i></span>
+        <span>Caja</span>
+      </a>
+      <a href="/restaurante-app/index.php?modulo=menu" class="nav-pill <?= $seccionActiva === 'menu' ? 'active' : '' ?>">
+        <span class="nav-icon"><i data-lucide="book-open"></i></span>
+        <span>Menú</span>
+      </a>
     </nav>
 
-    <div class="pedidos-user-chip">
-      <div>
-        <div style="font-weight: 700;">Invitado</div>
-        <div style="color: var(--pedidos-muted); font-size: 0.76rem;">Mesero</div>
+    <div class="topbar-user">
+      <div class="user-badge">
+        <div>
+          <span class="user-name"><?= htmlspecialchars($usuarioNombre) ?></span>
+          <span class="user-role"><?= htmlspecialchars($usuarioRol) ?></span>
+        </div>
       </div>
-      <div class="pedidos-avatar">M</div>
     </div>
   </header>
 
@@ -39,16 +65,17 @@ $seccionActiva = 'pedidos';
 
     <div class="pedidos-toolbar">
       <div class="pedidos-module-title">
-        <span>📋</span>
+        <i data-lucide="clipboard-list"></i>
         <span>Pedidos / Comandas</span>
       </div>
 
       <div class="pedidos-toolbar-actions">
         <div class="pedidos-search-box">
+          <i data-lucide="search"></i>
           <input type="text" id="buscarOrden" class="pedidos-search-input" placeholder="Buscar por orden, mesa o cliente...">
         </div>
         <button type="button" class="pedidos-btn pedidos-btn-primary" id="btnAbrirNuevaOrden">
-          <span>+</span>
+          <i data-lucide="plus"></i>
           <span>Crear Nueva Orden</span>
         </button>
       </div>
@@ -61,14 +88,17 @@ $seccionActiva = 'pedidos';
           <span class="pedidos-count-pill" id="countAll">0</span>
         </button>
         <button type="button" class="pedidos-status-tab" data-estado="in_progress">
+          <i data-lucide="flame"></i>
           <span>En preparación</span>
           <span class="pedidos-count-pill" id="countProgress">0</span>
         </button>
         <button type="button" class="pedidos-status-tab" data-estado="ready">
+          <i data-lucide="bell"></i>
           <span>Listas para servir</span>
           <span class="pedidos-count-pill" id="countReady">0</span>
         </button>
         <button type="button" class="pedidos-status-tab" data-estado="payment">
+          <i data-lucide="wallet"></i>
           <span>Por cobrar</span>
           <span class="pedidos-count-pill" id="countPayment">0</span>
         </button>
@@ -89,7 +119,9 @@ $seccionActiva = 'pedidos';
     <div class="pedido-modal-card">
       <div class="pedido-modal-header">
         <h2 class="pedido-modal-title" id="detalleTitulo">Detalle de Orden</h2>
-        <button type="button" class="pedido-close-btn" data-cerrar="modalDetalle">✕</button>
+        <button type="button" class="pedido-close-btn" data-cerrar="modalDetalle" aria-label="Cerrar">
+          <i data-lucide="x"></i>
+        </button>
       </div>
       <div id="detalleContenido"></div>
     </div>
@@ -103,11 +135,13 @@ $seccionActiva = 'pedidos';
           <h2 class="pedido-modal-title" id="builderTitulo">Seleccionar Menú</h2>
           <div class="pedido-stepper">
             <span class="pedido-step-chip active" id="step1Chip">1. Seleccionar Menú</span>
-            <span>→</span>
+            <i data-lucide="arrow-right"></i>
             <span class="pedido-step-chip" id="step2Chip">2. Resumen de Orden</span>
           </div>
         </div>
-        <button type="button" class="pedido-close-btn" data-cerrar="modalNuevaOrden">✕</button>
+        <button type="button" class="pedido-close-btn" data-cerrar="modalNuevaOrden" aria-label="Cerrar">
+          <i data-lucide="x"></i>
+        </button>
       </div>
 
       <!-- Paso 1: Selección del menú -->
@@ -126,7 +160,8 @@ $seccionActiva = 'pedidos';
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <strong>Detalle de la Orden</strong>
             <button type="button" class="pedidos-btn pedidos-btn-outline" style="padding: 6px 10px; font-size: 0.78rem;" id="btnResetCarrito">
-              Limpiar todo
+              <i data-lucide="trash-2"></i>
+              <span>Limpiar todo</span>
             </button>
           </div>
 
@@ -149,7 +184,8 @@ $seccionActiva = 'pedidos';
 
           <div style="margin-top: 14px;">
             <button type="button" class="pedidos-btn pedidos-btn-primary" style="width: 100%;" id="btnIrResumen">
-              Continuar al resumen →
+              <span>Continuar al resumen</span>
+              <i data-lucide="arrow-right"></i>
             </button>
           </div>
         </aside>
@@ -214,9 +250,13 @@ $seccionActiva = 'pedidos';
             </div>
 
             <div style="display: flex; gap: 10px;">
-              <button type="button" class="pedidos-btn pedidos-btn-outline" id="btnVolverMenu">← Volver al menú</button>
+              <button type="button" class="pedidos-btn pedidos-btn-outline" id="btnVolverMenu">
+                <i data-lucide="arrow-left"></i>
+                <span>Volver al menú</span>
+              </button>
               <button type="submit" class="pedidos-btn pedidos-btn-primary" style="flex: 1;" id="btnConfirmarComanda">
-                Crear orden y enviar a cocina
+                <i data-lucide="send"></i>
+                <span>Crear orden y enviar a cocina</span>
               </button>
             </div>
           </div>
@@ -226,5 +266,10 @@ $seccionActiva = 'pedidos';
   </div>
 
   <script src="/restaurante-app/public/js/pedidos.js"></script>
+  <script>
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+  </script>
 </body>
 </html>
