@@ -6,10 +6,11 @@ if ($modulo === 'dashboard') {
     exit;
 }
 
-if ($modulo === 'pedidos') {
-    require_once __DIR__ . '/views/pedidos/comanda.php';
+if ($modulo === 'mesas') {
+    require_once __DIR__ . '/app/controllers/MesaController.php';
+    (new MesaController())->manejar();
     exit;
 }
 
 http_response_code(404);
-echo 'Modulo en desarrollo: ' . htmlspecialchars($modulo);
+echo 'Módulo en desarrollo: ' . htmlspecialchars($modulo);
