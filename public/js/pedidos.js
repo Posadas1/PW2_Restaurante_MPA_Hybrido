@@ -1,5 +1,5 @@
 (() => {
-  const MODO_DEMO = false; // Cambiar a false cuando PedidoController.php y MySQL estén conectados
+  const MODO_DEMO = false; 
   const appEl = document.getElementById('appPedidos');
   const API_BASE = appEl ? appEl.dataset.apiBase : '/restaurante-app/app/controllers/PedidoController.php';
 
