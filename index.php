@@ -6,6 +6,11 @@ if ($modulo === 'dashboard') {
     exit;
 }
 
+if ($modulo === 'pedidos') {
+    require_once __DIR__ . '/views/pedidos/comanda.php';
+    exit;
+}
+
 if ($modulo === 'mesas') {
     require_once __DIR__ . '/app/controllers/MesaController.php';
     (new MesaController())->manejar();

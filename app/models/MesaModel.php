@@ -23,6 +23,42 @@ class MesaModel
         return $this->db->query($sql)->fetchAll();
     }
 
+    // Reservaciones vigentes (de hoy en adelante), agrupadas por mesa
+    public function reservacionesPorMesa(): array
+    {
+        $sql = "SELECT ID_MESA, NOMBRE_CLIENTE AS cliente, CANTIDAD_PERSONAS AS personas,
+                       FECHA_RESERVA AS fecha, ESTADO AS estado
+                FROM reservaciones
+                WHERE ESTADO IN ('pendiente','confirmada') AND FECHA_RESERVA >= CURDATE()
+                ORDER BY FECHA_RESERVA";
+        $porMesa = [];
+        foreach ($this->db->query($sql)->fetchAll() as $r) {
+            $porMesa[$r['ID_MESA']][] = $r;
+        }
+        return $porMesa;
+    }
+
+    // Solo lectura: detalle de las órdenes pendientes (el módulo Pedidos las crea)
+    public function ordenesPorMesa(): array
+    {
+        $sql = "SELECT p.ID_MESA, p.ID_PEDIDO, p.ESTADO, d.CANTIDAD, d.PRECIO_UNITARIO, pl.NOMBRE
+                FROM pedidos p
+                LEFT JOIN detalle_pedidos d
+                       ON d.ID_PEDIDO = p.ID_PEDIDO AND d.ESTADO_COCINA <> 'cancelado'
+                LEFT JOIN platillos pl ON pl.ID_PLATILLO = d.ID_PLATILLO
+                WHERE p.ESTADO IN (" . self::ESTADOS_PENDIENTES . ")
+                ORDER BY p.ID_PEDIDO, d.ID_DETALLE";
+        $porMesa = [];
+        foreach ($this->db->query($sql)->fetchAll() as $f) {
+            $porMesa[$f['ID_MESA']][$f['ID_PEDIDO']]['estado'] = $f['ESTADO'];
+            $porMesa[$f['ID_MESA']][$f['ID_PEDIDO']]['items'] ??= [];
+            if ($f['NOMBRE'] !== null) {
+                $porMesa[$f['ID_MESA']][$f['ID_PEDIDO']]['items'][] = $f;
+            }
+        }
+        return $porMesa;
+    }
+
     public function buscar(int $id): ?array
     {
         $st = $this->db->prepare('SELECT ID_MESA AS id, NUMERO_MESA AS codigo, CAPACIDAD AS capacidad

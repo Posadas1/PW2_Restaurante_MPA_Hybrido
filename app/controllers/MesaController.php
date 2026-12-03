@@ -13,7 +13,7 @@ class MesaController
             session_start();
         }
         $_SESSION['token'] ??= bin2hex(random_bytes(16));
-        $this->modelo = new MesaModel(conectar());
+        $this->modelo = new MesaModel(Database::getConnection());
     }
 
     public function manejar(): void
@@ -23,6 +23,8 @@ class MesaController
         }
 
         $mesas = $this->modelo->listar();
+        $reservas = $this->modelo->reservacionesPorMesa();
+        $ordenes = $this->modelo->ordenesPorMesa();
         $editar = isset($_GET['editar']) ? $this->modelo->buscar((int) $_GET['editar']) : null;
         $mensaje = $_SESSION['mensaje'] ?? null;
         unset($_SESSION['mensaje']);
