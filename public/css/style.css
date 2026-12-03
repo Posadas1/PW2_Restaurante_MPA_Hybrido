@@ -464,6 +464,10 @@ body {
 }
 
 .menu-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
 
 :root {
   --pedidos-bg: #f4f6fa;
@@ -820,6 +824,9 @@ body {
 
 @media (max-width: 900px) {
   .menu-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 1080px) {
   .pedidos-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -832,9 +839,12 @@ body {
     flex-direction: column;
   }
 
-  .menu-grid {
+   .menu-grid {
     grid-template-columns: 1fr;
   }
+}
+
+@media (max-width: 700px) {
 @media (max-width: 700px) {
   .pedidos-grid {
     grid-template-columns: 1fr;
@@ -1396,4 +1406,5 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
 }
