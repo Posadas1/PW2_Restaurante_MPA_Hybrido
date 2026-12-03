@@ -19,3 +19,5 @@ class Usuario
         $stmt->execute(['usuario' => $usuario]);
         $fila = $stmt->fetch();
         return $fila ?: null;
+    }
+}
