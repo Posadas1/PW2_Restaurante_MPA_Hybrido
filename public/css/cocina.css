@@ -1,0 +1,30 @@
+body {
+    background: #f4f6f8;
+    font-family: Arial, sans-serif
+}
+
+.order-card {
+    background: #fff;
+    border: 1px solid #e6e9ed;
+    border-radius: 16px;
+    padding: 22px;
+    height: 100%;
+    box-shadow: 0 5px 18px #1525360a
+}
+
+.dish-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 15px 0;
+    border-top: 1px solid #edf0f2
+}
+
+.empty-state {
+    background: #fff;
+    border: 1px dashed #cbd2d9;
+    border-radius: 16px;
+    text-align: center;
+    padding: 65px 20px
+}

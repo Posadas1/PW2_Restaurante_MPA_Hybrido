@@ -1,0 +1,48 @@
+* {
+    box-sizing: border-box
+}
+
+body.login-page {
+    min-height: 100vh;
+    margin: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: linear-gradient(135deg, #17212b, #34495e);
+    font-family: Arial, sans-serif
+}
+
+.login-card {
+    width: min(100%, 440px);
+    background: #fff;
+    border-radius: 22px;
+    padding: 38px;
+    box-shadow: 0 20px 60px #0003
+}
+
+.brand-mark {
+    font-size: 42px
+}
+
+.eyebrow {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: #8b6b43;
+    font-weight: 700;
+    margin: 14px 0 5px
+}
+
+.login-card h1 {
+    font-weight: 750;
+    color: #202a34
+}
+
+.form-control {
+    border-radius: 10px
+}
+
+.btn {
+    border-radius: 10px;
+    padding: 12px;
+    font-weight: 600
+}
