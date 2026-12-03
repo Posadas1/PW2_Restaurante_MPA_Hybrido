@@ -1,0 +1,105 @@
+<?php
+
+class MesaModel
+{
+    // Estados de pedido pendientes de liquidar (los mismos del trigger de la BD)
+    private const ESTADOS_PENDIENTES = "'abierto','en_cocina','servido'";
+
+    public function __construct(private PDO $db)
+    {
+    }
+
+    public function listar(): array
+    {
+        $sql = "SELECT m.ID_MESA AS id, m.NUMERO_MESA AS codigo,
+                       m.CAPACIDAD AS capacidad, m.ESTADO AS estado,
+                       COUNT(p.ID_PEDIDO) AS pendientes
+                FROM mesas m
+                LEFT JOIN pedidos p
+                       ON p.ID_MESA = m.ID_MESA
+                      AND p.ESTADO IN (" . self::ESTADOS_PENDIENTES . ")
+                GROUP BY m.ID_MESA, m.NUMERO_MESA, m.CAPACIDAD, m.ESTADO
+                ORDER BY m.NUMERO_MESA";
+        return $this->db->query($sql)->fetchAll();
+    }
+
+    public function buscar(int $id): ?array
+    {
+        $st = $this->db->prepare('SELECT ID_MESA AS id, NUMERO_MESA AS codigo, CAPACIDAD AS capacidad
+             FROM mesas WHERE ID_MESA = ?');
+        $st->execute([$id]);
+        return $st->fetch() ?: null;
+    }
+
+    public function crear(string $codigo, int $capacidad): void
+    {
+        $st = $this->db->prepare('INSERT INTO mesas (NUMERO_MESA, CAPACIDAD) VALUES (?, ?)');
+        $st->execute([$codigo, $capacidad]);
+    }
+
+    public function actualizar(int $id, string $codigo, int $capacidad): void
+    {
+        $st = $this->db->prepare('UPDATE mesas SET NUMERO_MESA = ?, CAPACIDAD = ? WHERE ID_MESA = ?');
+        $st->execute([$codigo, $capacidad, $id]);
+    }
+
+    public function ocupar(int $id): bool
+    {
+        $st = $this->db->prepare(
+            "UPDATE mesas SET ESTADO = 'ocupada' WHERE ID_MESA = ? AND ESTADO <> 'ocupada'"
+        );
+        $st->execute([$id]);
+        return $st->rowCount() === 1;
+    }
+
+    public function contarPendientes(int $id): int
+    {
+        $st = $this->db->prepare(
+            'SELECT COUNT(*) FROM pedidos
+             WHERE ID_MESA = ? AND ESTADO IN (' . self::ESTADOS_PENDIENTES . ')'
+        );
+        $st->execute([$id]);
+        return (int) $st->fetchColumn();
+    }
+
+    // Regla de negocio: no se libera una mesa con pedidos sin liquidar
+    public function liberar(int $id): bool
+    {
+        $propia = !$this->db->inTransaction();
+        if ($propia) {
+            $this->db->beginTransaction();
+        }
+
+        try {
+            $st = $this->db->prepare('SELECT ID_MESA FROM mesas WHERE ID_MESA = ? FOR UPDATE');
+            $st->execute([$id]);
+            $puede = $st->fetch() && $this->contarPendientes($id) === 0;
+
+            if ($puede) {
+                $up = $this->db->prepare("UPDATE mesas SET ESTADO = 'disponible' WHERE ID_MESA = ?");
+                $up->execute([$id]);
+            }
+            if ($propia) {
+                $this->db->commit();
+            }
+            return (bool) $puede;
+        } catch (Throwable $e) {
+            if ($propia) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public function eliminar(int $id): bool
+    {
+        // Solo mesas disponibles y sin pedidos ni reservaciones
+        $st = $this->db->prepare(
+            "DELETE FROM mesas WHERE ID_MESA = ? AND ESTADO = 'disponible'
+             AND NOT EXISTS (SELECT 1 FROM pedidos WHERE ID_MESA = ?)
+             AND NOT EXISTS (SELECT 1 FROM reservaciones WHERE ID_MESA = ?)"
+        );
+        $st->execute([$id, $id, $id]);
+        return $st->rowCount() === 1;
+    }
+}
