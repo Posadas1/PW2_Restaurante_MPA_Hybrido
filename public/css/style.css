@@ -844,7 +844,7 @@ body {
   }
 }
 
-@media (max-width: 700px) {
+
 @media (max-width: 700px) {
   .pedidos-grid {
     grid-template-columns: 1fr;
@@ -1407,4 +1407,4 @@ body {
   align-items: center;
   gap: 5px;
 }
-}
+
