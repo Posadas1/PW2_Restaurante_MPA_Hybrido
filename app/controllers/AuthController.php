@@ -1,13 +1,18 @@
 <?php
+
 declare(strict_types=1);
-require_once __DIR__ . '/../models/usuario.php';
+
+require_once __DIR__ . '/../models/UsuarioModel.php';
 
 class AuthController
 {
     private Usuario $modelo;
+
     public function __construct()
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
         $this->modelo = new Usuario();
     }
 
@@ -19,7 +24,7 @@ class AuthController
         }
 
         $usuario = $this->modelo->buscarPorUsuario($nombreUsuario);
-        if (!$usuario || !password_verify($contrasena, $usuario['PASSWORD_HASH'])) {
+        if (!$usuario || !password_verify($contrasena, (string)$usuario['PASSWORD_HASH'])) {
             return ['ok' => false, 'mensaje' => 'Usuario o contraseña incorrectos.'];
         }
         if ((int)$usuario['ACTIVO'] !== 1) {
@@ -34,7 +39,10 @@ class AuthController
             'nombre' => (string)$usuario['NOMBRE_COMPLETO'],
             'usuario' => (string)$usuario['USUARIO'],
         ];
+        $_SESSION['usuario_nombre'] = (string)$usuario['NOMBRE_COMPLETO'];
+        $_SESSION['usuario_rol'] = (string)$usuario['NOMBRE_ROL'];
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
         return ['ok' => true, 'mensaje' => 'Acceso correcto.'];
     }
 
@@ -43,8 +51,15 @@ class AuthController
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
             $p = session_get_cookie_params();
-            setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'],
-                (bool)$p['secure'], (bool)$p['httponly']);
+            setcookie(
+                session_name(),
+                '',
+                time() - 42000,
+                $p['path'],
+                $p['domain'],
+                (bool)$p['secure'],
+                (bool)$p['httponly']
+            );
         }
         session_destroy();
     }

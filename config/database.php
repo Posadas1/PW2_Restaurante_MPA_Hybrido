@@ -10,7 +10,7 @@ class Database
     {
         if (self::$instance === null) {
             $host = '127.0.0.1';
-            $port = '3307';
+            $port = getenv('DB_PORT') ?: '3307';
             $dbName = 'restaurante_db';
             $username = 'root';
             $password = '';

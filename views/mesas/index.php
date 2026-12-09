@@ -5,10 +5,11 @@ require_once __DIR__ . '/../layouts/header.php';
 $token = htmlspecialchars($_SESSION['token']);
 $e = fn($v) => htmlspecialchars((string) $v);
 $estadosOrden = ['abierto' => 'Abierta', 'en_cocina' => 'En cocina', 'servido' => 'Servida'];
+
 ?>
 <link rel="stylesheet" href="/restaurante-app/public/css/mesas.css">
 
-<main class="page-container">
+<main class="page-container" data-token="<?= $token ?>">
   <div class="barra-mesas">
     <h1>Mesas</h1>
     <div class="leyenda">
@@ -17,7 +18,7 @@ $estadosOrden = ['abierto' => 'Abierta', 'en_cocina' => 'En cocina', 'servido' =
       <span><i class="punto reservada"></i>Reservada</span>
     </div>
     <div class="barra-botones">
-      <button type="button" class="btn-claro" data-abrir="form-mesa">Agregar mesa</button>
+      <button type="button" class="menu-secondary-button" data-abrir="form-mesa">Agregar mesa</button>
       <a class="btn-primary" href="/restaurante-app/index.php?modulo=pedidos&accion=crear">+ Nueva Orden</a>
     </div>
   </div>
@@ -26,7 +27,7 @@ $estadosOrden = ['abierto' => 'Abierta', 'en_cocina' => 'En cocina', 'servido' =
     <div class="aviso <?= $mensaje['ok'] ? 'aviso-ok' : 'aviso-error' ?>"><?= $e($mensaje['texto']) ?></div>
   <?php endif; ?>
 
-  <section class="plano">
+  <section class="plano" id="plano">
     <?php if (!$mesas): ?>
       <p>Todavía no hay mesas registradas.</p>
     <?php endif; ?>
@@ -36,14 +37,22 @@ $estadosOrden = ['abierto' => 'Abierta', 'en_cocina' => 'En cocina', 'servido' =
         $id = (int) $m['id'];
         $cap = (int) $m['capacidad'];
         $grande = $cap > 4;
-        $lados = $cap >= 4 ? 2 : 0;                  // sillas a los costados
-        $arriba = (int) ceil(($cap - $lados) / 2);   // el resto arriba y abajo
+        $lados = $cap >= 4 ? 2 : 0;
+        $arriba = (int) ceil(($cap - $lados) / 2);
         $abajo = $cap - $lados - $arriba;
         $pedido = array_key_first($ordenes[$id] ?? []);
         $reserva = $reservas[$id][0] ?? null;
+        $orientacion = (($m['orientacion'] ?? 'horizontal') === 'vertical') ? 'vertical' : 'horizontal';
+        $posX = (int) ($m['pos_x'] ?? 24);
+        $posY = (int) ($m['pos_y'] ?? 24);
       ?>
-      <button type="button" class="mesa <?= $e($m['estado']) ?> <?= $grande ? 'grande' : '' ?>"
-              data-id="<?= $id ?>" data-codigo="<?= $e($m['codigo']) ?>" aria-pressed="false">
+      <button type="button"
+              class="mesa <?= $e($m['estado']) ?> <?= $grande ? 'grande' : '' ?> <?= $orientacion === 'vertical' ? 'es-vertical' : '' ?>"
+              data-id="<?= $id ?>"
+              data-codigo="<?= $e($m['codigo']) ?>"
+              data-orientacion="<?= $orientacion ?>"
+              style="left: <?= $posX ?>px; top: <?= $posY ?>px;"
+              aria-pressed="false">
         <span class="sillas horizontal"><?= str_repeat('<i></i>', $arriba) ?></span>
         <span class="mesa-centro">
           <span class="sillas vertical"><?= $lados ? '<i></i>' : '' ?></span>
@@ -63,12 +72,16 @@ $estadosOrden = ['abierto' => 'Abierta', 'en_cocina' => 'En cocina', 'servido' =
         <span class="sillas horizontal"><?= str_repeat('<i></i>', $abajo) ?></span>
       </button>
     <?php endforeach; ?>
+
+   <div class="acciones-mesa" id="acciones-mesa" hidden>      
+      <button type="button" class="menu-secondary-button" id="rotar-toggle" title="Alternar orientación">↻ Girar</button>
+    </div>
   </section>
 
-  <div class="seleccion" id="seleccion" hidden>
+<div class="seleccion" id="seleccion" hidden>
     <span>Mesa seleccionada:</span>
-    <button type="button" class="btn-claro" id="quitar"><span id="sel-codigo"></span> ✕</button>
-    <button type="button" class="btn-claro" id="ver-reservas">Info reservación</button>
+    <button type="button" class="menu-secondary-button" id="quitar"><span id="sel-codigo"></span> ✕</button>
+    <button type="button" class="menu-secondary-button" id="ver-reservas">Info reservación</button>
     <button type="button" class="btn-primary" id="ver-detalle">Detalle mesa</button>
   </div>
 
@@ -131,7 +144,10 @@ $estadosOrden = ['abierto' => 'Abierta', 'en_cocina' => 'En cocina', 'servido' =
     </dialog>
   <?php endforeach; ?>
 
-  <dialog id="form-mesa" <?= $editar ? 'data-auto' : '' ?>>
+  <?php
+    $orientacionForm = (($editar['orientacion'] ?? 'horizontal') === 'vertical') ? 'vertical' : 'horizontal';
+  ?>
+<dialog id="form-mesa" <?= $editar ? 'data-auto' : '' ?>>
     <header><h2><?= $editar ? 'Editar mesa' : 'Nueva mesa' ?></h2><button type="button" data-cerrar>✕</button></header>
     <form method="post" class="form-mesa">
       <input type="hidden" name="token" value="<?= $token ?>">
@@ -144,30 +160,6 @@ $estadosOrden = ['abierto' => 'Abierta', 'en_cocina' => 'En cocina', 'servido' =
   </dialog>
 </main>
 
-<script>
-  (function () {
-    const barra = document.getElementById('seleccion');
-    let actual = null;
-    const abrir = (id) => document.getElementById(id).showModal();
-
-    function seleccionar(mesa) {
-      if (actual) actual.setAttribute('aria-pressed', 'false');
-      actual = mesa;
-      barra.hidden = !mesa;
-      if (mesa) {
-        mesa.setAttribute('aria-pressed', 'true');
-        document.getElementById('sel-codigo').textContent = mesa.dataset.codigo;
-      }
-    }
-
-    document.querySelectorAll('.mesa').forEach(m => m.onclick = () => seleccionar(m));
-    document.getElementById('quitar').onclick = () => seleccionar(null);
-    document.getElementById('ver-reservas').onclick = () => abrir('reservas-' + actual.dataset.id);
-    document.getElementById('ver-detalle').onclick = () => abrir('detalle-' + actual.dataset.id);
-    document.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => abrir(b.dataset.abrir));
-    document.querySelectorAll('[data-cerrar]').forEach(b => b.onclick = () => b.closest('dialog').close());
-    if (document.querySelector('dialog[data-auto]')) abrir('form-mesa');
-  })();
-</script>
+<script src="/restaurante-app/public/js/mesas.js"></script>
 </body>
 </html>

@@ -9,6 +9,11 @@
     }
   }
 
+  function formatearMoneda(monto) {
+    const valor = Number(monto || 0);
+    return `L ${valor.toFixed(2)}`;
+  }
+
   function svgDataUri(titulo, bgHex, accentHex) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
       <rect width="240" height="160" rx="14" fill="${bgHex}"/>
@@ -19,87 +24,57 @@
     return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
   }
 
-  let platillos = [
-    {
-      id: 1,
-      nombre: 'Pollo a la Mantequilla',
-      categoria_id: 1,
-      categoria: 'Recomendación',
-      precio: 12.64,
-      disponible: true,
-      descripcion: 'Tierno pollo en salsa cremosa especiada acompañado de arroz.',
-      imagen: svgDataUri('Pollo Mantequilla', '#fff7ed', '#ea580c')
-    },
-    {
-      id: 2,
-      nombre: 'Corte Wagyu a la Parrilla',
-      categoria_id: 1,
-      categoria: 'Recomendación',
-      precio: 31.17,
-      disponible: true,
-      descripcion: 'Corte jugoso al término con guarnición de vegetales asados.',
-      imagen: svgDataUri('Corte Wagyu', '#fef2f2', '#dc2626')
-    },
-    {
-      id: 3,
-      nombre: 'Pasta Boloñesa',
-      categoria_id: 2,
-      categoria: 'Pastas',
-      precio: 14.50,
-      disponible: true,
-      descripcion: 'Pasta artesanal con salsa de tomate natural, carne y albahaca.',
-      imagen: svgDataUri('Pasta Boloñesa', '#eff6ff', '#2563eb')
-    },
-    {
-      id: 4,
-      nombre: 'Nachos Picantes',
-      categoria_id: 3,
-      categoria: 'Entradas',
-      precio: 9.25,
-      disponible: false,
-      descripcion: 'Totopos crocantes con queso fundido, jalapeño y aguacate.',
-      imagen: svgDataUri('Nachos', '#fefce8', '#ca8a04')
-    },
-    {
-      id: 5,
-      nombre: 'Sopa Cremosa del Chef',
-      categoria_id: 4,
-      categoria: 'Sopas',
-      precio: 6.80,
-      disponible: true,
-      descripcion: 'Preparación caliente del día con crutones tostados.',
-      imagen: svgDataUri('Sopa del Chef', '#f0fdf4', '#16a34a')
-    },
-    {
-      id: 6,
-      nombre: 'Limonada Fría de la Casa',
-      categoria_id: 5,
-      categoria: 'Bebidas',
-      precio: 3.75,
-      disponible: true,
-      descripcion: 'Refrescante bebida natural con toque de hierbabuena.',
-      imagen: svgDataUri('Limonada', '#ecfeff', '#0891b2')
-    }
-  ];
-
+  let categoriasBd = [];
+  let platillos = [];
+  let menuCargado = false;
   let ordenes = [];
 
   let filtroEstado = 'all';
   let categoriaActiva = 'Todas';
   let carrito = [];
+  let ordenDestinoId = null;
 
   const ordersGridEl = document.getElementById('ordersGrid');
   const buscarOrdenEl = document.getElementById('buscarOrden');
   const ordenarPorEl = document.getElementById('ordenarPor');
   const toastEl = document.getElementById('toastBanner');
+  const selectTipoServicioEl = document.getElementById('inputTipoServicio');
+  const selectMesaEl = document.getElementById('inputMesa');
+  const ayudaMesaEl = document.getElementById('ayudaMesa');
 
   function mostrarAviso(texto) {
+    if (!toastEl) return;
     toastEl.textContent = texto;
     toastEl.style.display = 'block';
     clearTimeout(toastEl._timer);
     toastEl._timer = setTimeout(() => {
       toastEl.style.display = 'none';
     }, 4500);
+  }
+
+  function actualizarEstadoCampoMesa() {
+    if (!selectTipoServicioEl || !selectMesaEl) return;
+    const esLocal = selectTipoServicioEl.value === 'dine_in';
+    selectMesaEl.required = esLocal;
+    selectMesaEl.disabled = !esLocal;
+
+    Array.from(selectMesaEl.options).forEach((opt) => {
+      if (!opt.value) return;
+      const estadoOpt = String(opt.dataset.estado || '').toLowerCase();
+      opt.disabled = esLocal && estadoOpt === 'ocupada';
+    });
+
+    const seleccionada = selectMesaEl.options[selectMesaEl.selectedIndex];
+    if (esLocal && (!seleccionada || seleccionada.disabled)) {
+      const primeraLibre = Array.from(selectMesaEl.options).find((opt) => opt.value && !opt.disabled);
+      selectMesaEl.value = primeraLibre ? primeraLibre.value : '';
+    }
+
+    if (ayudaMesaEl) {
+      ayudaMesaEl.textContent = esLocal
+        ? 'Solo se pueden elegir mesas disponibles para una orden nueva.'
+        : 'Orden para llevar: no se asigna mesa en salón.';
+    }
   }
 
   function calcularTotalOrden(orden) {
@@ -132,7 +107,7 @@
     if (st === 'listo' || st === 'ready') {
       return { estado: 'ready', progreso: 100 };
     }
-    if (st === 'por_cobrar' || st === 'entregado' || st === 'pagado' || st === 'payment') {
+    if (st === 'por_cobrar' || st === 'entregado' || st === 'pagado' || st === 'facturado' || st === 'payment') {
       return { estado: 'payment', progreso: 100 };
     }
     return { estado: 'in_progress', progreso: 25 };
@@ -163,6 +138,55 @@
     return { cliente, personas, tipoServicio };
   }
 
+  function normalizarPlatillosBd(listaPlatillos = []) {
+    return listaPlatillos.map((p) => {
+      const nombre = p.nombre || p.NOMBRE || `Platillo #${p.id ?? p.ID_PLATILLO ?? ''}`;
+      const disponibleRaw = p.disponible !== undefined ? p.disponible : p.DISPONIBLE;
+      const disponible = disponibleRaw === true || Number(disponibleRaw) === 1;
+      const imagenUrl = String(p.imagen_url || p.IMAGEN_URL || '').trim();
+
+      return {
+        id: Number(p.id ?? p.ID_PLATILLO),
+        nombre,
+        categoria_id: Number(p.id_categoria ?? p.ID_CATEGORIA ?? 0),
+        categoria: p.categoria || p.CATEGORIA || 'General',
+        precio: Number(p.precio ?? p.PRECIO ?? 0),
+        disponible,
+        descripcion: p.descripcion || p.DESCRIPCION || '',
+        imagen: imagenUrl || svgDataUri(nombre, '#fff7ed', '#ea580c')
+      };
+    });
+  }
+
+  async function cargarMenuDesdeServidor(forzar = false) {
+    if (MODO_DEMO) {
+      menuCargado = true;
+      return;
+    }
+
+    if (menuCargado && !forzar) {
+      return;
+    }
+
+    try {
+      const resp = await fetch(`${API_BASE}?action=menu`);
+      const data = await resp.json();
+      if (resp.ok && data && data.ok) {
+        categoriasBd = Array.isArray(data.categorias) ? data.categorias : [];
+        platillos = Array.isArray(data.platillos) ? normalizarPlatillosBd(data.platillos) : [];
+        menuCargado = true;
+      } else {
+        categoriasBd = [];
+        platillos = [];
+        mostrarAviso(data?.mensaje || 'No se pudo cargar el menú desde la base de datos.');
+      }
+    } catch (err) {
+      categoriasBd = [];
+      platillos = [];
+      mostrarAviso('Error de conexión al cargar el menú.');
+    }
+  }
+
   function normalizarItemsDetalle(itemsDetallados = []) {
     return itemsDetallados.map((it) => {
       const platoRef = platillos.find((p) => Number(p.id) === Number(it.ID_PLATILLO));
@@ -175,7 +199,7 @@
         precio_unitario: Number(it.PRECIO_UNITARIO || 0),
         nota: it.OBSERVACIONES || '',
         estado_item: (estCocina === 'listo' || estCocina === 'servido') ? 'Servido' : 'Preparando',
-        imagen: it.IMAGEN_URL || svgDataUri(nombrePlatillo, '#fff7ed', '#ea580c')
+        imagen: it.IMAGEN_URL || (platoRef ? platoRef.imagen : svgDataUri(nombrePlatillo, '#fff7ed', '#ea580c'))
       };
     });
   }
@@ -187,9 +211,11 @@
     const totalEstimado = Number(row.TOTAL_ESTIMADO ?? 0);
     const totalItems = Number(row.TOTAL_ITEMS ?? 0);
     const numeroMesaStr = row.NUMERO_MESA ? String(row.NUMERO_MESA).trim() : '';
-    const mesaCodigo = numeroMesaStr
-      ? (/^m/i.test(numeroMesaStr) ? numeroMesaStr : `M${numeroMesaStr}`)
-      : `A${row.ID_MESA}`;
+    const mesaCodigo = meta.tipoServicio === 'take_away'
+      ? 'LLEVAR'
+      : (numeroMesaStr
+        ? (/^m/i.test(numeroMesaStr) ? numeroMesaStr : `M${numeroMesaStr}`)
+        : `A${row.ID_MESA}`);
 
     const items = itemsDetallados.length > 0
       ? normalizarItemsDetalle(itemsDetallados)
@@ -229,10 +255,11 @@
     try {
       const resp = await fetch(`${API_BASE}?action=listar`);
       const data = await resp.json();
-      if (data && data.ok && Array.isArray(data.pedidos)) {
-        ordenes = data.pedidos.map((row) => normalizarPedidoDesdeBd(row, []));
-      }
+      ordenes = (data && data.ok && Array.isArray(data.pedidos))
+        ? data.pedidos.map((row) => normalizarPedidoDesdeBd(row, []))
+        : [];
     } catch (err) {
+      ordenes = [];
       mostrarAviso('No se pudieron cargar las órdenes desde el servidor.');
     }
     renderOrdenes();
@@ -312,7 +339,7 @@
                 <tr>
                   <td>${item.nombre}</td>
                   <td>${item.cantidad}</td>
-                  <td>$${(item.precio_unitario * item.cantidad).toFixed(2)}</td>
+                  <td>${formatearMoneda(item.precio_unitario * item.cantidad)}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -321,7 +348,7 @@
           <div class="pedido-total-row">
             <span>Total</span>
             <span></span>
-            <span>$${total.toFixed(2)}</span>
+            <span>${formatearMoneda(total)}</span>
           </div>
 
           <div class="pedido-actions">
@@ -375,7 +402,7 @@
                   ${item.nota ? 'Nota: ' + item.nota : 'Sin notas especiales'}
                 </div>
               </div>
-              <div style="font-weight: 700;">$${(item.precio_unitario * item.cantidad).toFixed(2)}</div>
+              <div style="font-weight: 700;">${formatearMoneda(item.precio_unitario * item.cantidad)}</div>
             </div>
           </div>
         `;
@@ -384,14 +411,18 @@
       <div class="pedido-summary-lines">
         <div class="pedido-summary-line pedido-summary-total">
           <span>Total de la orden</span>
-          <span>$${total.toFixed(2)}</span>
+          <span>${formatearMoneda(total)}</span>
         </div>
       </div>
 
-      <div style="display: flex; gap: 10px; margin-top: 16px;">
+      <div style="display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap;">
         <button type="button" class="pedidos-btn pedidos-btn-outline" style="flex: 1;" data-cerrar="modalDetalle">
           <i data-lucide="x"></i>
           <span>Cerrar</span>
+        </button>
+        <button type="button" class="pedidos-btn pedidos-btn-soft" style="flex: 1;" id="btnAgregarAOrden" data-pedido-id="${orden.id}">
+          <i data-lucide="plus-circle"></i>
+          <span>Agregar platillos</span>
         </button>
         <button type="button" class="pedidos-btn pedidos-btn-primary" style="flex: 1;" id="btnDetalleNuevaOrden">
           <i data-lucide="plus"></i>
@@ -427,15 +458,49 @@
 
   function cerrarModal(id) {
     document.getElementById(id).classList.remove('open');
+    if (id === 'modalNuevaOrden') {
+      ordenDestinoId = null;
+    }
   }
 
-  function abrirNuevaOrden() {
+  async function abrirNuevaOrden() {
+    ordenDestinoId = null;
+    categoriaActiva = 'Todas';
+    document.getElementById('buscarPlatoModal').value = '';
+    actualizarEstadoCampoMesa();
     mostrarPaso(1);
+    document.getElementById('modalNuevaOrden').classList.add('open');
+    await cargarMenuDesdeServidor(true);
     renderCategorias();
     renderMenuBuilder();
     renderCarrito();
-    document.getElementById('modalNuevaOrden').classList.add('open');
     refrescarIconosLucide();
+  }
+
+  async function abrirAgregarAOrden(pedidoId) {
+    ordenDestinoId = Number(pedidoId);
+    carrito = [];
+    categoriaActiva = 'Todas';
+    document.getElementById('buscarPlatoModal').value = '';
+    mostrarPaso(1);
+    document.getElementById('modalNuevaOrden').classList.add('open');
+    await cargarMenuDesdeServidor(true);
+    renderCategorias();
+    renderMenuBuilder();
+    renderCarrito();
+    refrescarIconosLucide();
+  }
+
+  async function agregarItemsAOrdenEnServidor(pedidoId, items) {
+    const respuesta = await fetch(`${API_BASE}?action=agregar_items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pedido_id: Number(pedidoId),
+        items
+      })
+    });
+    return await respuesta.json();
   }
 
   function mostrarPaso(paso) {
@@ -449,7 +514,18 @@
   }
 
   function renderCategorias() {
-    const cats = ['Todas', ...new Set(platillos.map((p) => p.categoria))];
+    const nombresDesdeCategorias = categoriasBd
+      .map((c) => c.nombre || c.NOMBRE)
+      .filter(Boolean);
+    const nombresDesdePlatillos = platillos
+      .map((p) => p.categoria)
+      .filter(Boolean);
+
+    const cats = ['Todas', ...new Set([...nombresDesdeCategorias, ...nombresDesdePlatillos])];
+    if (!cats.includes(categoriaActiva)) {
+      categoriaActiva = 'Todas';
+    }
+
     const pillsEl = document.getElementById('catPills');
     pillsEl.innerHTML = cats.map((c) => {
       const cant = c === 'Todas'
@@ -471,6 +547,16 @@
       return matchCat && matchTxt;
     });
 
+    if (filtrados.length === 0) {
+      document.getElementById('menuCards').innerHTML = `
+        <div style="grid-column: 1 / -1; text-align: center; padding: 28px; color: var(--pedidos-muted); font-size: 0.9rem;">
+          No hay platillos disponibles en esta categoría o búsqueda.
+        </div>
+      `;
+      refrescarIconosLucide();
+      return;
+    }
+
     document.getElementById('menuCards').innerHTML = filtrados.map((p) => `
       <div class="pedido-menu-item" data-platillo-id="${p.id}">
         <div class="pedido-menu-img-wrap">
@@ -485,7 +571,7 @@
             <p class="pedido-menu-desc">${p.descripcion}</p>
           </div>
           <div class="pedido-menu-footer">
-            <span class="pedido-menu-price">$${p.precio.toFixed(2)}</span>
+            <span class="pedido-menu-price">${formatearMoneda(p.precio)}</span>
             <button
               type="button"
               class="pedidos-btn pedidos-btn-soft"
@@ -534,7 +620,7 @@
 
   function obtenerTotalesCarrito() {
     const subtotal = carrito.reduce((acc, i) => acc + i.precio_unitario * i.cantidad, 0);
-    const impuesto = subtotal * 0.12;
+    const impuesto = 0.15 * subtotal; // 15% de impuesto
     const total = subtotal + impuesto;
     return { subtotal, impuesto, total };
   }
@@ -554,7 +640,7 @@
             <img src="${item.imagen}" alt="${item.nombre}" class="pedido-plato-thumb" style="width: 48px; height: 48px;">
             <div style="flex: 1;">
               <div style="font-weight: 700; font-size: 0.88rem;">${item.nombre}</div>
-              <div style="font-size: 0.8rem; color: var(--pedidos-muted);">$${(item.precio_unitario * item.cantidad).toFixed(2)}</div>
+              <div style="font-size: 0.8rem; color: var(--pedidos-muted);">${formatearMoneda(item.precio_unitario * item.cantidad)}</div>
             </div>
           </div>
           <div class="pedido-qty-box">
@@ -581,9 +667,9 @@
     }
 
     const { subtotal, impuesto, total } = obtenerTotalesCarrito();
-    document.getElementById('cartSubtotal').textContent = `$${subtotal.toFixed(2)}`;
-    document.getElementById('cartTax').textContent = `$${impuesto.toFixed(2)}`;
-    document.getElementById('cartTotal').textContent = `$${total.toFixed(2)}`;
+    document.getElementById('cartSubtotal').textContent = formatearMoneda(subtotal);
+    document.getElementById('cartTax').textContent = formatearMoneda(impuesto);
+    document.getElementById('cartTotal').textContent = formatearMoneda(total);
     refrescarIconosLucide();
   }
 
@@ -597,7 +683,7 @@
             <div style="font-size: 0.8rem; color: var(--pedidos-muted);">${item.nota ? 'Nota: ' + item.nota : 'Sin notas'}</div>
           </div>
           <div style="text-align: right;">
-            <div style="font-weight: 700;">$${(item.precio_unitario * item.cantidad).toFixed(2)}</div>
+            <div style="font-weight: 700;">${formatearMoneda(item.precio_unitario * item.cantidad)}</div>
             <div style="font-size: 0.78rem; color: var(--pedidos-muted);">x${item.cantidad}</div>
           </div>
         </div>
@@ -605,9 +691,9 @@
     `).join('');
 
     const { subtotal, impuesto, total } = obtenerTotalesCarrito();
-    document.getElementById('resSubtotal').textContent = `$${subtotal.toFixed(2)}`;
-    document.getElementById('resTax').textContent = `$${impuesto.toFixed(2)}`;
-    document.getElementById('resTotal').textContent = `$${total.toFixed(2)}`;
+    document.getElementById('resSubtotal').textContent = formatearMoneda(subtotal);
+    document.getElementById('resTax').textContent = formatearMoneda(impuesto);
+    document.getElementById('resTotal').textContent = formatearMoneda(total);
   }
 
   async function guardarComandaEnServidor(payload) {
@@ -633,6 +719,13 @@
     const closeTarget = e.target.closest('[data-cerrar]');
     if (closeTarget) {
       cerrarModal(closeTarget.dataset.cerrar);
+      return;
+    }
+
+    const addOrderBtn = e.target.closest('#btnAgregarAOrden');
+    if (addOrderBtn) {
+      cerrarModal('modalDetalle');
+      abrirAgregarAOrden(addOrderBtn.dataset.pedidoId);
       return;
     }
 
@@ -686,6 +779,10 @@
     }
   });
 
+  if (selectTipoServicioEl) {
+    selectTipoServicioEl.addEventListener('change', actualizarEstadoCampoMesa);
+  }
+
   document.querySelectorAll('.pedidos-status-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.pedidos-status-tab').forEach((t) => t.classList.remove('active'));
@@ -710,6 +807,7 @@
       mostrarAviso('Agrega al menos un platillo disponible antes de continuar al resumen.');
       return;
     }
+    actualizarEstadoCampoMesa();
     renderResumen();
     mostrarPaso(2);
   });
@@ -720,17 +818,57 @@
     e.preventDefault();
     if (carrito.length === 0) return;
 
-    const selectMesa = document.getElementById('inputMesa');
-    const optionMesa = selectMesa.options[selectMesa.selectedIndex];
-    const mesaId = Number(selectMesa.value);
-    const mesaCodigo = optionMesa.dataset.codigo || `A${mesaId}`;
+    const itemsPayload = carrito.map((i) => ({
+      platillo_id: i.platillo_id,
+      cantidad: i.cantidad,
+      precio_unitario: i.precio_unitario,
+      subtotal: Number((i.precio_unitario * i.cantidad).toFixed(2)),
+      nota: i.nota.trim()
+    }));
+
+    if (ordenDestinoId) {
+      const idActualizado = ordenDestinoId;
+      const resAppend = await agregarItemsAOrdenEnServidor(idActualizado, itemsPayload);
+      if (resAppend.ok) {
+        ordenDestinoId = null;
+        carrito = [];
+        document.getElementById('formNuevaComanda').reset();
+        actualizarEstadoCampoMesa();
+        cerrarModal('modalNuevaOrden');
+        await cargarOrdenesDesdeServidor();
+        await abrirDetalle(idActualizado);
+        mostrarAviso(`Se agregaron platillos a la orden ORD-${idActualizado}.`);
+      } else {
+        mostrarAviso(resAppend.mensaje || 'No se pudieron agregar los platillos a la orden.');
+      }
+      return;
+    }
+
+    const tipoServicio = selectTipoServicioEl ? selectTipoServicioEl.value : 'dine_in';
+    const optionMesa = selectMesaEl ? selectMesaEl.options[selectMesaEl.selectedIndex] : null;
+    const mesaId = selectMesaEl ? Number(selectMesaEl.value) : 0;
+
+    if (tipoServicio === 'dine_in' && (!mesaId || mesaId <= 0)) {
+      mostrarAviso('Debes asignar una mesa para las órdenes en local.');
+      return;
+    }
+
+    const estadoMesaSel = optionMesa ? String(optionMesa.dataset.estado || '').toLowerCase() : '';
+    if (tipoServicio === 'dine_in' && estadoMesaSel === 'ocupada') {
+      mostrarAviso('Esa mesa ya está ocupada. Abre el pedido activo y usa "Agregar platillos".');
+      return;
+    }
+
+    const mesaIdFinal = mesaId > 0 ? mesaId : 1;
+    const mesaCodigo = tipoServicio === 'take_away'
+      ? 'LLEVAR'
+      : ((optionMesa && optionMesa.dataset.codigo) ? optionMesa.dataset.codigo : `M${mesaIdFinal}`);
     const personas = Number(document.getElementById('inputPersonas').value) || 2;
     const clienteNombre = document.getElementById('inputCliente').value.trim() || 'Cliente de mostrador';
-    const tipoServicio = document.getElementById('inputTipoServicio').value;
     const totales = obtenerTotalesCarrito();
 
     const payload = {
-      mesa_id: mesaId,
+      mesa_id: mesaIdFinal,
       mesa_codigo: mesaCodigo,
       cliente_nombre: clienteNombre,
       personas,
@@ -738,43 +876,27 @@
       subtotal: Number(totales.subtotal.toFixed(2)),
       impuesto: Number(totales.impuesto.toFixed(2)),
       total: Number(totales.total.toFixed(2)),
-      items: carrito.map((i) => ({
-        platillo_id: i.platillo_id,
-        cantidad: i.cantidad,
-        precio_unitario: i.precio_unitario,
-        subtotal: Number((i.precio_unitario * i.cantidad).toFixed(2)),
-        nota: i.nota.trim()
-      }))
+      items: itemsPayload
     };
 
     const res = await guardarComandaEnServidor(payload);
     if (res.ok) {
-      ordenes.unshift({
-        id: res.id,
-        codigo: res.codigo,
-        tipo_servicio: tipoServicio,
-        fecha: 'Ahora mismo',
-        mesa_id: mesaId,
-        mesa_codigo: mesaCodigo,
-        cliente_nombre: clienteNombre,
-        personas,
-        estado: 'in_progress',
-        progreso: 15,
-        total_items_bd: carrito.reduce((acc, i) => acc + i.cantidad, 0),
-        _detalleCargado: true,
-        items: carrito.map((i) => ({ ...i, estado_item: 'Preparando' }))
-      });
-
       carrito = [];
       document.getElementById('formNuevaComanda').reset();
+      actualizarEstadoCampoMesa();
       cerrarModal('modalNuevaOrden');
-      renderOrdenes();
-      mostrarAviso(`Comanda ${res.codigo} creada para Mesa ${mesaCodigo} (${clienteNombre}) y lista para cocina.`);
+      await cargarOrdenesDesdeServidor();
+      mostrarAviso(
+        tipoServicio === 'dine_in'
+          ? `Comanda ${res.codigo} creada para Mesa ${mesaCodigo} (${clienteNombre}) y lista para cocina.`
+          : `Comanda ${res.codigo} para llevar (${clienteNombre}) creada y lista para cocina.`
+      );
     } else {
       mostrarAviso(res.mensaje || 'No se pudo guardar la comanda.');
     }
   });
 
+  actualizarEstadoCampoMesa();
   refrescarIconosLucide();
   cargarOrdenesDesdeServidor();
 })();

@@ -56,6 +56,15 @@ class MesaController
                 case 'eliminar':
                     $this->avisar($this->modelo->eliminar($id), 'Mesa eliminada.', 'No se puede eliminar: no está disponible o tiene pedidos o reservaciones.');
                     break;
+                case 'actualizar_layout':
+                    $orientacion = (($_POST['orientacion'] ?? 'horizontal') === 'vertical') ? 'vertical' : 'horizontal';
+                    $posX = max(0, (int) ($_POST['pos_x'] ?? 0));
+                    $posY = max(0, (int) ($_POST['pos_y'] ?? 0));
+
+                    $ok = $id > 0 && $this->modelo->actualizarLayout($id, $orientacion, $posX, $posY);
+                    header('Content-Type: application/json; charset=utf-8');
+                    echo json_encode(['ok' => $ok]);
+                    exit;
             }
         } catch (PDOException $e) {
             if ($e->getCode() !== '23000') {
@@ -72,6 +81,7 @@ class MesaController
     {
         $codigo = strtoupper(trim($_POST['codigo'] ?? ''));
         $capacidad = (int) ($_POST['capacidad'] ?? 0);
+        $orientacion = (($_POST['orientacion'] ?? 'horizontal') === 'vertical') ? 'vertical' : 'horizontal';
 
         if ($codigo === '' || strlen($codigo) > 10 || $capacidad < 1 || $capacidad > 30) {
             $this->avisar(false, '', 'Revisa el número y la capacidad (1 a 30).');
@@ -79,10 +89,10 @@ class MesaController
         }
 
         if ($id > 0) {
-            $this->modelo->actualizar($id, $codigo, $capacidad);
+            $this->modelo->actualizar($id, $codigo, $capacidad, $orientacion);
             $this->avisar(true, 'Mesa actualizada.', '');
         } else {
-            $this->modelo->crear($codigo, $capacidad);
+            $this->modelo->crear($codigo, $capacidad, $orientacion);
             $this->avisar(true, 'Mesa creada.', '');
         }
     }

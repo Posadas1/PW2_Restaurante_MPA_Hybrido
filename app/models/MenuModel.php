@@ -4,12 +4,8 @@ declare(strict_types=1);
 
 class MenuModel
 {
-    private PDO $conexion;
-
-    // El controlador le pasará la conexión PDO compartida del proyecto.
-    public function __construct(PDO $conexion)
+    public function __construct(private PDO $conexion)
     {
-        $this->conexion = $conexion;
     }
 
     public function listarCategorias(bool $soloActivas = false): array
@@ -27,59 +23,40 @@ class MenuModel
             $sql .= ' WHERE ACTIVA = 1';
         }
 
-        $sql .= ' ORDER BY NOMBRE';
+        $sql .= ' ORDER BY NOMBRE ASC';
 
-        return $this->conexion
-            ->query($sql)
-            ->fetchAll(PDO::FETCH_ASSOC);
+        return $this->conexion->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function obtenerCategoria(int $id): ?array
+    public function crearCategoria(string $nombre, ?string $descripcion = null, bool $activa = true): int
     {
-        $sql = '
-            SELECT
-                ID_CATEGORIA AS id,
-                NOMBRE AS nombre,
-                DESCRIPCION AS descripcion,
-                ACTIVA AS activa
-            FROM categorias
-            WHERE ID_CATEGORIA = :id
-        ';
+        $nombreLimpio = trim($nombre);
+        if ($nombreLimpio === '') {
+            throw new InvalidArgumentException('El nombre de la categoría es obligatorio.');
+        }
 
-        $consulta = $this->conexion->prepare($sql);
-        $consulta->execute([':id' => $id]);
-
-        $categoria = $consulta->fetch(PDO::FETCH_ASSOC);
-
-        return $categoria ?: null;
-    }
-
-    public function crearCategoria(
-        string $nombre,
-        ?string $descripcion = null,
-        bool $activa = true
-    ): int {
         $sql = '
             INSERT INTO categorias (NOMBRE, DESCRIPCION, ACTIVA)
             VALUES (:nombre, :descripcion, :activa)
         ';
 
-        $consulta = $this->conexion->prepare($sql);
-        $consulta->execute([
-            ':nombre' => trim($nombre),
-            ':descripcion' => $descripcion,
+        $stmt = $this->conexion->prepare($sql);
+        $stmt->execute([
+            ':nombre' => $nombreLimpio,
+            ':descripcion' => $descripcion !== null && trim($descripcion) !== '' ? trim($descripcion) : null,
             ':activa' => $activa ? 1 : 0,
         ]);
 
         return (int) $this->conexion->lastInsertId();
     }
 
-    public function actualizarCategoria(
-        int $id,
-        string $nombre,
-        ?string $descripcion,
-        bool $activa
-    ): bool {
+    public function actualizarCategoria(int $id, string $nombre, ?string $descripcion, bool $activa): bool
+    {
+        $nombreLimpio = trim($nombre);
+        if ($id <= 0 || $nombreLimpio === '') {
+            throw new InvalidArgumentException('Datos de categoría inválidos.');
+        }
+
         $sql = '
             UPDATE categorias
             SET NOMBRE = :nombre,
@@ -88,88 +65,36 @@ class MenuModel
             WHERE ID_CATEGORIA = :id
         ';
 
-        $consulta = $this->conexion->prepare($sql);
+        $stmt = $this->conexion->prepare($sql);
 
-        return $consulta->execute([
+        return $stmt->execute([
             ':id' => $id,
-            ':nombre' => trim($nombre),
-            ':descripcion' => $descripcion,
+            ':nombre' => $nombreLimpio,
+            ':descripcion' => $descripcion !== null && trim($descripcion) !== '' ? trim($descripcion) : null,
             ':activa' => $activa ? 1 : 0,
         ]);
     }
 
     public function eliminarCategoria(int $id): bool
     {
-        $consulta = $this->conexion->prepare(
-            'SELECT COUNT(*) FROM platillos WHERE ID_CATEGORIA = :id'
-        );
-        $consulta->execute([':id' => $id]);
-
-        if ((int) $consulta->fetchColumn() > 0) {
-            throw new RuntimeException(
-                'No se puede eliminar la categoría porque todavía tiene platillos.'
-            );
+        if ($id <= 0) {
+            return false;
         }
 
-        $consulta = $this->conexion->prepare(
-            'DELETE FROM categorias WHERE ID_CATEGORIA = :id'
-        );
-        $consulta->execute([':id' => $id]);
+        $check = $this->conexion->prepare('SELECT COUNT(*) FROM platillos WHERE ID_CATEGORIA = :id');
+        $check->execute([':id' => $id]);
 
-        return $consulta->rowCount() > 0;
+        if ((int) $check->fetchColumn() > 0) {
+            throw new RuntimeException('No se puede eliminar la categoría porque tiene platillos asociados.');
+        }
+
+        $stmt = $this->conexion->prepare('DELETE FROM categorias WHERE ID_CATEGORIA = :id');
+        $stmt->execute([':id' => $id]);
+
+        return $stmt->rowCount() > 0;
     }
 
-    public function listarPlatillos(
-        ?int $idCategoria = null,
-        ?string $busqueda = null
-    ): array {
-        $sql = '
-            SELECT
-                p.ID_PLATILLO AS id,
-                p.ID_CATEGORIA AS id_categoria,
-                c.NOMBRE AS categoria,
-                p.NOMBRE AS nombre,
-                p.DESCRIPCION AS descripcion,
-                p.PRECIO AS precio,
-                p.IMAGEN_URL AS imagen_url,
-                p.DISPONIBLE AS disponible
-            FROM platillos p
-            INNER JOIN categorias c
-                ON c.ID_CATEGORIA = p.ID_CATEGORIA
-            WHERE 1 = 1
-        ';
-
-        $parametros = [];
-
-        if ($idCategoria !== null) {
-            $sql .= ' AND p.ID_CATEGORIA = :id_categoria';
-            $parametros[':id_categoria'] = $idCategoria;
-        }
-
-        if ($busqueda !== null && trim($busqueda) !== '') {
-            $sql .= '
-                AND (
-                    p.NOMBRE LIKE :nombre
-                    OR p.DESCRIPCION LIKE :descripcion
-                    OR c.NOMBRE LIKE :categoria
-                )
-            ';
-
-            $termino = '%' . trim($busqueda) . '%';
-            $parametros[':nombre'] = $termino;
-            $parametros[':descripcion'] = $termino;
-            $parametros[':categoria'] = $termino;
-        }
-
-        $sql .= ' ORDER BY c.NOMBRE, p.NOMBRE';
-
-        $consulta = $this->conexion->prepare($sql);
-        $consulta->execute($parametros);
-
-        return $consulta->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    public function obtenerPlatillo(int $id): ?array
+    public function listarPlatillos(?int $idCategoria = null, ?string $busqueda = null): array
     {
         $sql = '
             SELECT
@@ -182,17 +107,31 @@ class MenuModel
                 p.IMAGEN_URL AS imagen_url,
                 p.DISPONIBLE AS disponible
             FROM platillos p
-            INNER JOIN categorias c
-                ON c.ID_CATEGORIA = p.ID_CATEGORIA
-            WHERE p.ID_PLATILLO = :id
+            INNER JOIN categorias c ON c.ID_CATEGORIA = p.ID_CATEGORIA
+            WHERE 1 = 1
         ';
 
-        $consulta = $this->conexion->prepare($sql);
-        $consulta->execute([':id' => $id]);
+        $params = [];
 
-        $platillo = $consulta->fetch(PDO::FETCH_ASSOC);
+        if ($idCategoria !== null && $idCategoria > 0) {
+            $sql .= ' AND p.ID_CATEGORIA = :id_categoria';
+            $params[':id_categoria'] = $idCategoria;
+        }
 
-        return $platillo ?: null;
+        if ($busqueda !== null && trim($busqueda) !== '') {
+            $termino = '%' . trim($busqueda) . '%';
+            $sql .= ' AND (p.NOMBRE LIKE :nombre OR p.DESCRIPCION LIKE :descripcion OR c.NOMBRE LIKE :categoria)';
+            $params[':nombre'] = $termino;
+            $params[':descripcion'] = $termino;
+            $params[':categoria'] = $termino;
+        }
+
+        $sql .= ' ORDER BY c.NOMBRE ASC, p.NOMBRE ASC';
+
+        $stmt = $this->conexion->prepare($sql);
+        $stmt->execute($params);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function crearPlatillo(
@@ -203,6 +142,11 @@ class MenuModel
         ?string $imagenUrl = null,
         bool $disponible = true
     ): int {
+        $nombreLimpio = trim($nombre);
+        if ($idCategoria <= 0 || $nombreLimpio === '' || $precio < 0) {
+            throw new InvalidArgumentException('Verifica categoría, nombre y precio del platillo.');
+        }
+
         $sql = '
             INSERT INTO platillos (
                 ID_CATEGORIA,
@@ -211,8 +155,7 @@ class MenuModel
                 PRECIO,
                 IMAGEN_URL,
                 DISPONIBLE
-            )
-            VALUES (
+            ) VALUES (
                 :id_categoria,
                 :nombre,
                 :descripcion,
@@ -222,13 +165,13 @@ class MenuModel
             )
         ';
 
-        $consulta = $this->conexion->prepare($sql);
-        $consulta->execute([
+        $stmt = $this->conexion->prepare($sql);
+        $stmt->execute([
             ':id_categoria' => $idCategoria,
-            ':nombre' => trim($nombre),
-            ':descripcion' => $descripcion,
+            ':nombre' => $nombreLimpio,
+            ':descripcion' => $descripcion !== null && trim($descripcion) !== '' ? trim($descripcion) : null,
             ':precio' => $precio,
-            ':imagen_url' => $imagenUrl,
+            ':imagen_url' => $imagenUrl !== null && trim($imagenUrl) !== '' ? trim($imagenUrl) : null,
             ':disponible' => $disponible ? 1 : 0,
         ]);
 
@@ -244,6 +187,11 @@ class MenuModel
         ?string $imagenUrl,
         bool $disponible
     ): bool {
+        $nombreLimpio = trim($nombre);
+        if ($id <= 0 || $idCategoria <= 0 || $nombreLimpio === '' || $precio < 0) {
+            throw new InvalidArgumentException('Datos de platillo inválidos para actualizar.');
+        }
+
         $sql = '
             UPDATE platillos
             SET ID_CATEGORIA = :id_categoria,
@@ -255,55 +203,35 @@ class MenuModel
             WHERE ID_PLATILLO = :id
         ';
 
-        $consulta = $this->conexion->prepare($sql);
+        $stmt = $this->conexion->prepare($sql);
 
-        return $consulta->execute([
+        return $stmt->execute([
             ':id' => $id,
             ':id_categoria' => $idCategoria,
-            ':nombre' => trim($nombre),
-            ':descripcion' => $descripcion,
+            ':nombre' => $nombreLimpio,
+            ':descripcion' => $descripcion !== null && trim($descripcion) !== '' ? trim($descripcion) : null,
             ':precio' => $precio,
-            ':imagen_url' => $imagenUrl,
-            ':disponible' => $disponible ? 1 : 0,
-        ]);
-    }
-
-    public function cambiarDisponibilidad(
-        int $id,
-        bool $disponible
-    ): bool {
-        $sql = '
-            UPDATE platillos
-            SET DISPONIBLE = :disponible
-            WHERE ID_PLATILLO = :id
-        ';
-
-        $consulta = $this->conexion->prepare($sql);
-
-        return $consulta->execute([
-            ':id' => $id,
+            ':imagen_url' => $imagenUrl !== null && trim($imagenUrl) !== '' ? trim($imagenUrl) : null,
             ':disponible' => $disponible ? 1 : 0,
         ]);
     }
 
     public function eliminarPlatillo(int $id): bool
     {
-        $consulta = $this->conexion->prepare(
-            'SELECT COUNT(*) FROM detalle_pedidos WHERE ID_PLATILLO = :id'
-        );
-        $consulta->execute([':id' => $id]);
-
-        if ((int) $consulta->fetchColumn() > 0) {
-            throw new RuntimeException(
-                'No se puede eliminar el platillo porque aparece en pedidos.'
-            );
+        if ($id <= 0) {
+            return false;
         }
 
-        $consulta = $this->conexion->prepare(
-            'DELETE FROM platillos WHERE ID_PLATILLO = :id'
-        );
-        $consulta->execute([':id' => $id]);
+        $check = $this->conexion->prepare('SELECT COUNT(*) FROM detalle_pedidos WHERE ID_PLATILLO = :id');
+        $check->execute([':id' => $id]);
 
-        return $consulta->rowCount() > 0;
+        if ((int) $check->fetchColumn() > 0) {
+            throw new RuntimeException('No se puede eliminar el platillo porque ya forma parte de pedidos.');
+        }
+
+        $stmt = $this->conexion->prepare('DELETE FROM platillos WHERE ID_PLATILLO = :id');
+        $stmt->execute([':id' => $id]);
+
+        return $stmt->rowCount() > 0;
     }
 }

@@ -3,9 +3,20 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+require_once __DIR__ . '/../../config/database.php';
+
 $usuarioNombre = $_SESSION['usuario_nombre'] ?? 'Invitado';
 $usuarioRol = $_SESSION['usuario_rol'] ?? 'Mesero';
 $seccionActiva = 'pedidos';
+
+$mesasBd = [];
+try {
+    $pdo = Database::getConnection();
+    $stmtMesas = $pdo->query("SELECT ID_MESA, NUMERO_MESA, ESTADO FROM mesas ORDER BY ID_MESA ASC");
+    $mesasBd = $stmtMesas ? $stmtMesas->fetchAll() : [];
+} catch (Throwable $e) {
+    $mesasBd = [];
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -44,6 +55,10 @@ $seccionActiva = 'pedidos';
         <span class="nav-icon"><i data-lucide="receipt"></i></span>
         <span>Caja</span>
       </a>
+      <a href="/restaurante-app/index.php?modulo=facturacion" class="nav-pill">
+        <span class="nav-icon"><i data-lucide="receipt-text"></i></span>
+        <span>Facturación</span>
+      </a>
       <a href="/restaurante-app/index.php?modulo=menu" class="nav-pill <?= $seccionActiva === 'menu' ? 'active' : '' ?>">
         <span class="nav-icon"><i data-lucide="book-open"></i></span>
         <span>Menú</span>
@@ -53,8 +68,8 @@ $seccionActiva = 'pedidos';
     <div class="topbar-user">
       <div class="user-badge">
         <div>
-          <span class="user-name"><?= htmlspecialchars($usuarioNombre) ?></span>
-          <span class="user-role"><?= htmlspecialchars($usuarioRol) ?></span>
+          <span class="user-name"><?= htmlspecialchars($usuarioNombre, ENT_QUOTES, 'UTF-8') ?></span>
+          <span class="user-role"><?= htmlspecialchars($usuarioRol, ENT_QUOTES, 'UTF-8') ?></span>
         </div>
       </div>
     </div>
@@ -114,7 +129,6 @@ $seccionActiva = 'pedidos';
     <section class="pedidos-grid" id="ordersGrid"></section>
   </main>
 
-  <!-- Modal Detalle de Orden -->
   <div class="pedido-modal-backdrop" id="modalDetalle">
     <div class="pedido-modal-card">
       <div class="pedido-modal-header">
@@ -127,7 +141,6 @@ $seccionActiva = 'pedidos';
     </div>
   </div>
 
-  <!-- Modal Crear Nueva Orden (Paso 1: Menú / Paso 2: Resumen) -->
   <div class="pedido-modal-backdrop" id="modalNuevaOrden">
     <div class="pedido-modal-card wide">
       <div class="pedido-modal-header">
@@ -144,7 +157,6 @@ $seccionActiva = 'pedidos';
         </button>
       </div>
 
-      <!-- Paso 1: Selección del menú -->
       <div id="pasoMenu" class="pedido-builder-layout">
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -170,15 +182,15 @@ $seccionActiva = 'pedidos';
           <div class="pedido-summary-lines">
             <div class="pedido-summary-line">
               <span>Subtotal</span>
-              <span id="cartSubtotal">$0.00</span>
+              <span id="cartSubtotal">L 0.00</span>
             </div>
             <div class="pedido-summary-line">
-              <span>Impuesto (12%)</span>
-              <span id="cartTax">$0.00</span>
+              <span>Impuesto (15%)</span>
+              <span id="cartTax">L 0.00</span>
             </div>
             <div class="pedido-summary-line pedido-summary-total">
               <span>Total a pagar</span>
-              <span id="cartTotal">$0.00</span>
+              <span id="cartTotal">L 0.00</span>
             </div>
           </div>
 
@@ -191,7 +203,6 @@ $seccionActiva = 'pedidos';
         </aside>
       </div>
 
-      <!-- Paso 2: Información de mesa/cliente y confirmación -->
       <form id="formNuevaComanda" style="display: none;">
         <div class="pedido-builder-layout">
           <div>
@@ -201,15 +212,15 @@ $seccionActiva = 'pedidos';
             <div class="pedido-summary-lines" style="max-width: 340px; margin-left: auto;">
               <div class="pedido-summary-line">
                 <span>Subtotal</span>
-                <span id="resSubtotal">$0.00</span>
+                <span id="resSubtotal">L 0.00</span>
               </div>
               <div class="pedido-summary-line">
                 <span>Impuesto (12%)</span>
-                <span id="resTax">$0.00</span>
+                <span id="resTax">L 0.00</span>
               </div>
               <div class="pedido-summary-line pedido-summary-total">
                 <span>Total</span>
-                <span id="resTotal">$0.00</span>
+                <span id="resTotal">L 0.00</span>
               </div>
             </div>
           </div>
@@ -221,14 +232,25 @@ $seccionActiva = 'pedidos';
               <div class="pedido-field-group">
                 <label for="inputMesa">Número de mesa</label>
                 <select id="inputMesa" name="mesa_id" required>
-                  <option value="1" data-codigo="A1">Mesa A1</option>
-                  <option value="2" data-codigo="A2">Mesa A2</option>
-                  <option value="3" data-codigo="A3">Mesa A3</option>
-                  <option value="4" data-codigo="A4">Mesa A4</option>
-                  <option value="5" data-codigo="A5">Mesa A5</option>
-                  <option value="6" data-codigo="A6">Mesa A6</option>
-                  <option value="7" data-codigo="A7">Mesa A7</option>
+                  <?php foreach ($mesasBd as $mesa): ?>
+                    <?php
+                      $idMesa = (int) ($mesa['ID_MESA'] ?? 0);
+                      $numMesa = trim((string) ($mesa['NUMERO_MESA'] ?? $idMesa));
+                      $estadoMesa = strtolower(trim((string) ($mesa['ESTADO'] ?? '')));
+                      $estaOcupada = ($estadoMesa === 'ocupada');
+                      $etiquetaEstado = $estadoMesa !== '' ? " ({$estadoMesa})" : '';
+                    ?>
+                    <option
+                      value="<?= $idMesa ?>"
+                      data-codigo="<?= htmlspecialchars($numMesa, ENT_QUOTES, 'UTF-8') ?>"
+                      data-estado="<?= htmlspecialchars($estadoMesa, ENT_QUOTES, 'UTF-8') ?>"
+                      <?= $estaOcupada ? 'disabled' : '' ?>
+                    >
+                      Mesa <?= htmlspecialchars($numMesa, ENT_QUOTES, 'UTF-8') ?><?= htmlspecialchars($etiquetaEstado, ENT_QUOTES, 'UTF-8') ?>
+                    </option>
+                  <?php endforeach; ?>
                 </select>
+                <small id="ayudaMesa" style="color: var(--pedidos-muted); font-size: 0.78rem;"></small>
               </div>
               <div class="pedido-field-group">
                 <label for="inputPersonas">Personas</label>
@@ -254,7 +276,13 @@ $seccionActiva = 'pedidos';
                 <i data-lucide="arrow-left"></i>
                 <span>Volver al menú</span>
               </button>
-              <button type="submit" class="pedidos-btn pedidos-btn-primary" style="flex: 1;" id="btnConfirmarComanda">
+              <button
+                type="submit"
+                class="pedidos-btn pedidos-btn-primary"
+                style="flex: 1;"
+                id="btnConfirmarComanda"
+                <?= empty($mesasBd) ? 'disabled' : '' ?>
+              >
                 <i data-lucide="send"></i>
                 <span>Crear orden y enviar a cocina</span>
               </button>

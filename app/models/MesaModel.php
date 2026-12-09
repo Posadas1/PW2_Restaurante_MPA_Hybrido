@@ -3,7 +3,7 @@
 class MesaModel
 {
     // Estados de pedido pendientes de liquidar (los mismos del trigger de la BD)
-    private const ESTADOS_PENDIENTES = "'abierto','en_cocina','servido'";
+    private const ESTADOS_PENDIENTES = "'abierto','en_cocina','listo','servido'";
 
     public function __construct(private PDO $db)
     {
@@ -13,12 +13,14 @@ class MesaModel
     {
         $sql = "SELECT m.ID_MESA AS id, m.NUMERO_MESA AS codigo,
                        m.CAPACIDAD AS capacidad, m.ESTADO AS estado,
+                       m.ORIENTACION AS orientacion, m.POS_X AS pos_x, m.POS_Y AS pos_y,
                        COUNT(p.ID_PEDIDO) AS pendientes
                 FROM mesas m
                 LEFT JOIN pedidos p
                        ON p.ID_MESA = m.ID_MESA
                       AND p.ESTADO IN (" . self::ESTADOS_PENDIENTES . ")
-                GROUP BY m.ID_MESA, m.NUMERO_MESA, m.CAPACIDAD, m.ESTADO
+                GROUP BY m.ID_MESA, m.NUMERO_MESA, m.CAPACIDAD, m.ESTADO,
+                         m.ORIENTACION, m.POS_X, m.POS_Y
                 ORDER BY m.NUMERO_MESA";
         return $this->db->query($sql)->fetchAll();
     }
@@ -61,8 +63,11 @@ class MesaModel
 
     public function buscar(int $id): ?array
     {
-        $st = $this->db->prepare('SELECT ID_MESA AS id, NUMERO_MESA AS codigo, CAPACIDAD AS capacidad
-             FROM mesas WHERE ID_MESA = ?');
+        $st = $this->db->prepare(
+            'SELECT ID_MESA AS id, NUMERO_MESA AS codigo, CAPACIDAD AS capacidad,
+                    ORIENTACION AS orientacion, POS_X AS pos_x, POS_Y AS pos_y
+             FROM mesas WHERE ID_MESA = ?'
+        );
         $st->execute([$id]);
         return $st->fetch() ?: null;
     }
@@ -77,6 +82,19 @@ class MesaModel
     {
         $st = $this->db->prepare('UPDATE mesas SET NUMERO_MESA = ?, CAPACIDAD = ? WHERE ID_MESA = ?');
         $st->execute([$codigo, $capacidad, $id]);
+    }
+
+    public function actualizarLayout(int $id, string $orientacion, int $posX, int $posY): bool
+    {
+        $orientacion = $orientacion === 'vertical' ? 'vertical' : 'horizontal';
+        $posX = max(0, $posX);
+        $posY = max(0, $posY);
+
+        $st = $this->db->prepare(
+            'UPDATE mesas SET ORIENTACION = ?, POS_X = ?, POS_Y = ? WHERE ID_MESA = ?'
+        );
+        $st->execute([$orientacion, $posX, $posY, $id]);
+        return $st->rowCount() >= 0;
     }
 
     public function ocupar(int $id): bool

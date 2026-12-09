@@ -13,6 +13,32 @@ class PedidoModel
         $this->db = Database::getConnection();
     }
 
+    public function obtenerPedidoActivoPorMesa(int $idMesa): ?array
+    {
+        $sql = "SELECT ID_PEDIDO, ESTADO
+                FROM pedidos
+                WHERE ID_MESA = :id_mesa
+                  AND LOWER(COALESCE(ESTADO, '')) NOT IN ('facturado', 'pagado', 'cancelado')
+                ORDER BY ID_PEDIDO DESC
+                LIMIT 1";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([':id_mesa' => $idMesa]);
+        $row = $stmt->fetch();
+
+        return $row ?: null;
+    }
+
+    public function mesaEstaOcupada(int $idMesa): bool
+    {
+        $sql = "SELECT ESTADO FROM mesas WHERE ID_MESA = :id_mesa LIMIT 1";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([':id_mesa' => $idMesa]);
+        $estado = strtolower(trim((string) $stmt->fetchColumn()));
+
+        return $estado === 'ocupada' || $this->obtenerPedidoActivoPorMesa($idMesa) !== null;
+    }
+
     public function obtenerPedidos(): array
     {
         $sql = "SELECT
@@ -31,6 +57,7 @@ class PedidoModel
                 INNER JOIN mesas m ON m.ID_MESA = p.ID_MESA
                 INNER JOIN usuarios u ON u.ID_USUARIO = p.ID_MESERO
                 LEFT JOIN detalle_pedidos d ON d.ID_PEDIDO = p.ID_PEDIDO
+                WHERE LOWER(COALESCE(p.ESTADO, '')) NOT IN ('facturado', 'pagado', 'cancelado')
                 GROUP BY p.ID_PEDIDO
                 ORDER BY p.ID_PEDIDO DESC";
 
@@ -112,6 +139,21 @@ class PedidoModel
             ]);
 
             $idPedido = (int) $this->db->lastInsertId();
+            if ($idPedido <= 0) {
+                throw new RuntimeException('No se obtuvo un ID_PEDIDO válido al insertar en pedidos.');
+            }
+
+            $estadoMesa = $datos['estado_mesa'] ?? null;
+            if ($estadoMesa !== null && (int) $datos['id_mesa'] > 0) {
+                $sqlMesa = "UPDATE mesas
+                            SET ESTADO = :estado_mesa
+                            WHERE ID_MESA = :id_mesa";
+                $stmtMesa = $this->db->prepare($sqlMesa);
+                $stmtMesa->execute([
+                    ':estado_mesa' => $estadoMesa,
+                    ':id_mesa'     => (int) $datos['id_mesa'],
+                ]);
+            }
 
             $sqlDetalle = "INSERT INTO detalle_pedidos (
                              ID_PEDIDO,
@@ -144,6 +186,49 @@ class PedidoModel
 
             $this->db->commit();
             return $idPedido;
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public function agregarItemsPedido(int $idPedido, array $items): void
+    {
+        $this->db->beginTransaction();
+
+        try {
+            $sqlDetalle = "INSERT INTO detalle_pedidos (
+                             ID_PEDIDO,
+                             ID_PLATILLO,
+                             CANTIDAD,
+                             PRECIO_UNITARIO,
+                             OBSERVACIONES,
+                             ESTADO_COCINA
+                           ) VALUES (
+                             :id_pedido,
+                             :id_platillo,
+                             :cantidad,
+                             :precio_unitario,
+                             :observaciones,
+                             :estado_cocina
+                           )";
+
+            $stmtDetalle = $this->db->prepare($sqlDetalle);
+
+            foreach ($items as $item) {
+                $stmtDetalle->execute([
+                    ':id_pedido'       => $idPedido,
+                    ':id_platillo'     => (int) $item['platillo_id'],
+                    ':cantidad'        => max(1, (int) $item['cantidad']),
+                    ':precio_unitario' => (float) $item['precio_unitario'],
+                    ':observaciones'   => !empty($item['nota']) ? trim((string) $item['nota']) : null,
+                    ':estado_cocina'   => 'pendiente',
+                ]);
+            }
+
+            $this->db->commit();
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
